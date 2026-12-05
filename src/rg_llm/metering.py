@@ -68,3 +68,10 @@ def record_estimate(provider: str, model: str, messages: List[Dict[str, Any]], o
     prompt_chars = sum(len(str(m.get("content") or "")) for m in messages or [])
     meter.add(provider, model, prompt_chars // CHARS_PER_TOKEN + 1, output_chars // CHARS_PER_TOKEN + 1,
               key_source, estimated=True)
+
+
+def record_usage(usage: Dict[str, Any]) -> None:
+    """Record a non-text usage entry (e.g. {"kind": "image", "model": ..., "usage": {...}, "key_source": ...})."""
+    meter = _current.get()
+    if meter is not None and not meter.closed and usage:
+        meter.usages.append(dict(usage))
