@@ -110,7 +110,7 @@ BUILTIN_PROVIDERS: dict[str, ProviderConfig] = {
         name="TokenRouter",
         api_type=ProviderType.OPENAI_COMPATIBLE,
         base_url="https://api.tokenrouter.com/v1",
-        default_model="z-ai/glm-5.2-free",  # Trial: free reasoning model first
+        default_model="google/gemini-3.5-flash-lite",
         models=TOKENROUTER_ALL_MODELS,
         env_key_name="TOKENROUTER_API_KEY",
         supports_vision=True,
@@ -123,12 +123,11 @@ BUILTIN_PROVIDERS: dict[str, ProviderConfig] = {
         name="OpenAI",
         api_type=ProviderType.OPENAI_COMPATIBLE,
         base_url="https://api.openai.com/v1",
-        default_model=_cheapest(
-            ["gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo", "o1", "o1-mini"],
-            {"gpt-4o": 2.5, "gpt-4o-mini": 0.15, "gpt-4-turbo": 10.0, "gpt-3.5-turbo": 0.5, "o1": 15.0, "o1-mini": 3.0},
-        ),
-        models=["gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo", "o1", "o1-mini"],
-        model_costs={"gpt-4o": 2.5, "gpt-4o-mini": 0.15, "gpt-4-turbo": 10.0, "gpt-3.5-turbo": 0.5, "o1": 15.0, "o1-mini": 3.0},
+        # gpt-5.4-mini: reliable tool use at low cost; agents loop less than with the cheapest models.
+        default_model="gpt-5.4-mini",
+        models=["gpt-5.4-mini", "gpt-5.4-nano", "gpt-6-luna", "gpt-4o-mini", "gpt-6.2-sol", "gpt-5.5"],
+        # Input $/1M tokens, OpenAI Standard tier (developers.openai.com/api/docs/pricing, 2026-12-05).
+        model_costs={"gpt-5.4-mini": 0.75, "gpt-5.4-nano": 0.20, "gpt-6-luna": 0.10, "gpt-4o-mini": 0.15, "gpt-6.2-sol": 2.0, "gpt-5.5": 5.0},
         env_key_name="OPENAI_API_KEY",
         supports_vision=True,
         supports_tools=True,

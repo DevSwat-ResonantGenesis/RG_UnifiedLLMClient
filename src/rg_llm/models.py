@@ -69,6 +69,7 @@ class LLMResponse:
     usage: Dict[str, int] = field(default_factory=dict)
     fallback_chain: List[Dict[str, str]] = field(default_factory=list)
     was_fallback: bool = False
+    key_source: str = "platform"  # "user" when paid with the user's BYOK key
 
 
 class StreamEventType(str, Enum):
@@ -90,3 +91,4 @@ class LLMStreamEvent:
     model: str = ""
     usage: Dict[str, int] = field(default_factory=dict)
     error: str = ""
+    key_source: str = "platform"

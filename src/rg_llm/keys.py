@@ -116,11 +116,13 @@ def build_provider_chain(
         seen_keys.add((config.id, key))
 
     def _add_both_keys(config: ProviderConfig, model: str) -> None:
-        """Add system keys first, then BYOK key — platform pays first.
+        """Add the BYOK key first, then system keys.
 
-        Checks env_key_name and env_key_aliases for system keys.
+        Users who bring a key pay their provider directly and are not charged
+        platform credits; system keys (env_key_name and aliases) are the fallback.
         """
-        # 1. System keys first (platform pays)
+        _add(config, model, user_keys.get(config.id, ""))
+
         env_names = []
         if config.env_key_name:
             env_names.append(config.env_key_name)
@@ -133,10 +135,6 @@ def build_provider_chain(
                     sys_key = sys_key.strip()
                     if sys_key:
                         _add(config, model, sys_key)
-
-        # 2. BYOK key as fallback
-        byok = user_keys.get(config.id, "")
-        _add(config, model, byok)
 
     # 1. Preferred provider first
     if preferred_provider:

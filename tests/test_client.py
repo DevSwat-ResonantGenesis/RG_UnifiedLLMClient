@@ -381,3 +381,29 @@ async def test_no_providers_returns_error():
     ))
     assert "No LLM providers available" in resp.content
     assert resp.provider == "none"
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_openai_uses_max_completion_tokens_and_reports_key_source(client, monkeypatch):
+    sent = []
+
+    def handle(request):
+        sent.append((request.headers["authorization"], json.loads(request.content)))
+        return httpx.Response(200, json={
+            "model": "gpt-5.4-mini",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4},
+        })
+
+    respx.post("https://api.openai.com/v1/chat/completions").mock(side_effect=handle)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-system-key")
+    request = LLMRequest(messages=[{"role": "user", "content": "Hi"}], provider="openai", max_tokens=50)
+
+    platform = await client.complete(request, user_keys={})
+    byok = await client.complete(request, user_keys={"openai": "sk-byok-key"})
+
+    assert platform.key_source == "platform" and byok.key_source == "user"
+    assert sent[0][0] == "Bearer sk-system-key" and sent[1][0] == "Bearer sk-byok-key"
+    for _, payload in sent:
+        assert payload["max_completion_tokens"] == 50 and "max_tokens" not in payload

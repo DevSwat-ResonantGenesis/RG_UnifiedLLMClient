@@ -66,6 +66,16 @@ def _redact_secrets(text: str) -> str:
 # Retry config for rate-limited requests (429)
 MAX_RETRIES_429 = 3
 BASE_BACKOFF_SECONDS = 1.0  # 1s, 2s, 4s
+
+
+def _max_tokens_param(config: ProviderConfig) -> str:
+    # OpenAI's GPT-5+ models reject max_tokens; max_completion_tokens works on all current OpenAI models.
+    return "max_completion_tokens" if config.id == "openai" else "max_tokens"
+
+
+def _key_source(api_key: Optional[str], user_keys: Optional[Dict[str, str]]) -> str:
+    """'user' if the call was paid with the user's own (BYOK) key, else 'platform'. Drives billing."""
+    return "user" if api_key and api_key in (user_keys or {}).values() else "platform"
 PROVIDER_COOLDOWN_SECONDS = 10  # Skip specific key for 10s after definitive auth failure
 
 
@@ -226,6 +236,7 @@ class UnifiedLLMClient:
                         fallback_chain.append({"provider": config.id, "status": "success"})
                         response.fallback_chain = fallback_chain
                         response.was_fallback = len(fallback_chain) > 1
+                        response.key_source = _key_source(api_key, user_keys)
                         self._clear_provider_error(provider_key)
                         logger.info(
                             f"[LLM] {config.id}/{model} succeeded "
@@ -423,12 +434,14 @@ class UnifiedLLMClient:
                             provider=config.id,
                             model=model,
                         )
+                        source = _key_source(api_key, user_keys)
                         async for event in self._stream_provider(
                             config=config,
                             model=model,
                             api_key=api_key,
                             request=request,
                         ):
+                            event.key_source = source
                             yield event
                         self._clear_provider_error(provider_key)
                         succeeded[0] = True
@@ -505,7 +518,7 @@ class UnifiedLLMClient:
         payload: Dict[str, Any] = {
             "model": model,
             "messages": request.messages,
-            "max_tokens": request.max_tokens,
+            _max_tokens_param(config): request.max_tokens,
         }
         # Some routed models (e.g. TokenRouter Claude) reject temperature
         model_lower = model.lower()
@@ -966,7 +979,7 @@ class UnifiedLLMClient:
         payload: Dict[str, Any] = {
             "model": model,
             "messages": request.messages,
-            "max_tokens": request.max_tokens,
+            _max_tokens_param(config): request.max_tokens,
             "stream": True,
         }
         # Some routed models (e.g. TokenRouter Claude) reject temperature
