@@ -1,0 +1,62 @@
+"""Per-request usage meter.
+
+While a meter is active (see `start_meter`), every successful LLM call made through
+UnifiedLLMClient in the same async context records its provider, model, measured tokens and
+key source. Services charge the collected usage to the user when the request finishes.
+Tasks spawned with asyncio inherit the active meter, so background calls are captured too.
+"""
+from __future__ import annotations
+
+from contextvars import ContextVar, Token
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Tuple
+
+CHARS_PER_TOKEN = 4  # only used when a provider streams without reporting usage
+
+
+@dataclass
+class UsageMeter:
+    usages: List[Dict[str, Any]] = field(default_factory=list)
+
+    def add(self, provider: str, model: str, prompt_tokens: int, completion_tokens: int, key_source: str,
+            estimated: bool = False) -> None:
+        self.usages.append({
+            "kind": "llm",
+            "provider": provider,
+            "model": model,
+            "prompt_tokens": int(prompt_tokens or 0),
+            "completion_tokens": int(completion_tokens or 0),
+            "key_source": key_source or "platform",
+            **({"estimated": True} if estimated else {}),
+        })
+
+
+_current: ContextVar[Optional[UsageMeter]] = ContextVar("rg_llm_usage_meter", default=None)
+
+
+def start_meter() -> Tuple[UsageMeter, Token]:
+    meter = UsageMeter()
+    return meter, _current.set(meter)
+
+
+def stop_meter(token: Token) -> None:
+    _current.reset(token)
+
+
+def current_meter() -> Optional[UsageMeter]:
+    return _current.get()
+
+
+def record(provider: str, model: str, usage: Optional[Dict[str, Any]], key_source: str) -> None:
+    meter = _current.get()
+    if meter is not None and usage:
+        meter.add(provider, model, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), key_source)
+
+
+def record_estimate(provider: str, model: str, messages: List[Dict[str, Any]], output_chars: int, key_source: str) -> None:
+    meter = _current.get()
+    if meter is None:
+        return
+    prompt_chars = sum(len(str(m.get("content") or "")) for m in messages or [])
+    meter.add(provider, model, prompt_chars // CHARS_PER_TOKEN + 1, output_chars // CHARS_PER_TOKEN + 1,
+              key_source, estimated=True)

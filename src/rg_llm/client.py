@@ -24,6 +24,7 @@ from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
 import httpx
 
+from . import metering
 from .keys import build_provider_chain, resolve_api_key
 from .models import (
     LLMRequest,
@@ -237,6 +238,7 @@ class UnifiedLLMClient:
                         response.fallback_chain = fallback_chain
                         response.was_fallback = len(fallback_chain) > 1
                         response.key_source = _key_source(api_key, user_keys)
+                        metering.record(config.id, response.model or model, response.usage, response.key_source)
                         self._clear_provider_error(provider_key)
                         logger.info(
                             f"[LLM] {config.id}/{model} succeeded "
@@ -435,6 +437,7 @@ class UnifiedLLMClient:
                             model=model,
                         )
                         source = _key_source(api_key, user_keys)
+                        output_chars = 0
                         async for event in self._stream_provider(
                             config=config,
                             model=model,
@@ -442,6 +445,13 @@ class UnifiedLLMClient:
                             request=request,
                         ):
                             event.key_source = source
+                            output_chars += len(event.content or "")
+                            if event.event == StreamEventType.DONE:
+                                if event.usage:
+                                    metering.record(config.id, event.model or model, event.usage, source)
+                                else:
+                                    metering.record_estimate(config.id, event.model or model, request.messages,
+                                                             output_chars, source)
                             yield event
                         self._clear_provider_error(provider_key)
                         succeeded[0] = True

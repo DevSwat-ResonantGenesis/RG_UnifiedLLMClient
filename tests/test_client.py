@@ -407,3 +407,42 @@ async def test_openai_uses_max_completion_tokens_and_reports_key_source(client, 
     assert sent[0][0] == "Bearer sk-system-key" and sent[1][0] == "Bearer sk-byok-key"
     for _, payload in sent:
         assert payload["max_completion_tokens"] == 50 and "max_tokens" not in payload
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_usage_meter_records_calls_only_while_active(client, monkeypatch):
+    from rg_llm import metering
+
+    respx.post("https://api.openai.com/v1/chat/completions").mock(return_value=httpx.Response(200, json={
+        "model": "gpt-5.4-mini-2026-03-17",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150},
+    }))
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-system-key")
+    request = LLMRequest(messages=[{"role": "user", "content": "Hi"}], provider="openai")
+
+    await client.complete(request)  # no meter active: nothing recorded anywhere
+    meter, token = metering.start_meter()
+    try:
+        await client.complete(request)
+        await client.complete(request, user_keys={"openai": "sk-byok-key"})
+    finally:
+        metering.stop_meter(token)
+    await client.complete(request)
+
+    assert [(u["prompt_tokens"], u["completion_tokens"], u["key_source"]) for u in meter.usages] == [
+        (120, 30, "platform"), (120, 30, "user")]
+    assert meter.usages[0]["provider"] == "openai" and meter.usages[0]["model"].startswith("gpt-5.4-mini")
+
+
+def test_stream_without_usage_is_estimated_not_free():
+    from rg_llm import metering
+
+    meter, token = metering.start_meter()
+    try:
+        metering.record_estimate("someprovider", "m", [{"role": "user", "content": "x" * 400}], 800, "platform")
+    finally:
+        metering.stop_meter(token)
+    assert meter.usages == [{"kind": "llm", "provider": "someprovider", "model": "m", "prompt_tokens": 101,
+                             "completion_tokens": 201, "key_source": "platform", "estimated": True}]
