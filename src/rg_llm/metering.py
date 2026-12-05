@@ -17,9 +17,12 @@ CHARS_PER_TOKEN = 4  # only used when a provider streams without reporting usage
 @dataclass
 class UsageMeter:
     usages: List[Dict[str, Any]] = field(default_factory=list)
+    closed: bool = False  # set once the request has been charged; later calls are not added
 
     def add(self, provider: str, model: str, prompt_tokens: int, completion_tokens: int, key_source: str,
             estimated: bool = False) -> None:
+        if self.closed:
+            return
         self.usages.append({
             "kind": "llm",
             "provider": provider,
@@ -37,6 +40,11 @@ _current: ContextVar[Optional[UsageMeter]] = ContextVar("rg_llm_usage_meter", de
 def start_meter() -> Tuple[UsageMeter, Token]:
     meter = UsageMeter()
     return meter, _current.set(meter)
+
+
+def activate(meter: UsageMeter) -> Token:
+    """Make an existing meter current (e.g. in a middleware before calling the endpoint)."""
+    return _current.set(meter)
 
 
 def stop_meter(token: Token) -> None:
