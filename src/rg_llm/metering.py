@@ -20,7 +20,7 @@ class UsageMeter:
     closed: bool = False  # set once the request has been charged; later calls are not added
 
     def add(self, provider: str, model: str, prompt_tokens: int, completion_tokens: int, key_source: str,
-            estimated: bool = False) -> None:
+            estimated: bool = False, cached_tokens: int = 0) -> None:
         if self.closed:
             return
         self.usages.append({
@@ -29,6 +29,8 @@ class UsageMeter:
             "model": model,
             "prompt_tokens": int(prompt_tokens or 0),
             "completion_tokens": int(completion_tokens or 0),
+            # Prompt-cache hits are billed at the provider's cached-input rate (e.g. 10% for OpenAI).
+            **({"cached_tokens": int(cached_tokens)} if cached_tokens else {}),
             "key_source": key_source or "platform",
             **({"estimated": True} if estimated else {}),
         })
@@ -55,10 +57,20 @@ def current_meter() -> Optional[UsageMeter]:
     return _current.get()
 
 
+def cached_tokens(usage: Optional[Dict[str, Any]]) -> int:
+    """Cached prompt tokens from an OpenAI-style usage block (prompt_tokens_details.cached_tokens), a normalized
+    'cached_tokens' key, or Anthropic's cache_read_input_tokens."""
+    if not usage:
+        return 0
+    details = usage.get("prompt_tokens_details") or {}
+    return int(usage.get("cached_tokens") or details.get("cached_tokens") or usage.get("cache_read_input_tokens") or 0)
+
+
 def record(provider: str, model: str, usage: Optional[Dict[str, Any]], key_source: str) -> None:
     meter = _current.get()
     if meter is not None and usage:
-        meter.add(provider, model, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), key_source)
+        meter.add(provider, model, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), key_source,
+                  cached_tokens=cached_tokens(usage))
 
 
 def record_estimate(provider: str, model: str, messages: List[Dict[str, Any]], output_chars: int, key_source: str) -> None:

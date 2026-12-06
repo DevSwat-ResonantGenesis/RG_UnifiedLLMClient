@@ -1034,6 +1034,7 @@ class UnifiedLLMClient:
                     if chunk.get("usage"):
                         u = chunk["usage"]
                         usage = {
+                            "cached_tokens": int((u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0),
                             "prompt_tokens": u.get("prompt_tokens", 0),
                             "completion_tokens": u.get("completion_tokens", 0),
                             "total_tokens": u.get("total_tokens", 0),
