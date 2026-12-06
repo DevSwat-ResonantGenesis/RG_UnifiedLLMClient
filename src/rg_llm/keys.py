@@ -56,12 +56,12 @@ def build_provider_chain(
 ) -> List[Tuple[ProviderConfig, str, str]]:
     """Build an ordered list of (provider_config, model, api_key) to try.
 
-    For each provider we add up to TWO entries: system key first, then
-    BYOK key. This ensures the platform key is always tried first.
+    For each provider we add up to TWO entries: the user's BYOK key first, then the platform key.
 
     Order:
-      1. Preferred provider (system → BYOK)
-      2. Other providers in fallback order (system → BYOK each)
+      1. Preferred provider (BYOK → platform)
+      2. The user's BYOK keys for every other provider (they pay their provider, not platform credits)
+      3. Other providers in fallback order (platform keys)
          — skipped if strict_provider=True and preferred_provider is set
 
     Args:
@@ -148,7 +148,15 @@ def build_provider_chain(
     if strict_provider and preferred_provider:
         return chain
 
-    # 2. Remaining providers in fallback order
+    # 2. The user's own keys before any platform key: a user who brings a key pays their provider directly
+    #    (only a small BYOK fee in credits), so with no explicit choice we use their keys first, in fallback order.
+    for prov_id in list(fallback_order) + [p for p in user_keys if p not in fallback_order]:
+        key = user_keys.get(prov_id) or ""
+        config = providers.get(_normalize(prov_id))
+        if key and config:
+            _add(config, _default_for(config), key)
+
+    # 3. Remaining providers in fallback order (platform keys; BYOK keys already added are skipped)
     for prov_id in fallback_order:
         config = providers.get(prov_id)
         if not config:
@@ -156,7 +164,7 @@ def build_provider_chain(
         model = _default_for(config)
         _add_both_keys(config, model)
 
-    # 3. Any provider with a user BYOK key not yet in the chain
+    # 4. Any provider with a user BYOK key not yet in the chain
     for prov_id, key in user_keys.items():
         if not key:
             continue
